@@ -1,4 +1,3 @@
-
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -7,13 +6,14 @@ import {
   BookOpen, ArrowLeft, ArrowRight, Circle, KeyRound, Zap
 } from "lucide-react";
 
+/* ====== DATI DI BASE ====== */
 const STEPS = [
-  { key: "prep", label: "Preparazione", icon: "📝" },
-  { key: "precall", label: "Telefonata pre", icon: "📞" },
-  { key: "evento", label: "Evento", icon: "🎤" },
-  { key: "finanza", label: "Finanza Agevolata", icon: "💶" },
-  { key: "proposta", label: "Proposta", icon: "📊" },
-  { key: "chiusura", label: "Chiusura & Follow-up", icon: "🤝" },
+  { key: "prep",      label: "Preparazione",          icon: "📝" },
+  { key: "precall",   label: "Telefonata pre",        icon: "📞" },
+  { key: "evento",    label: "Evento",                icon: "🎤" },
+  { key: "finanza",   label: "Finanza Agevolata",     icon: "💶" },
+  { key: "proposta",  label: "Proposta",              icon: "📊" },
+  { key: "chiusura",  label: "Chiusura & Follow-up",  icon: "🤝" },
 ];
 
 const SCRIPT = {
@@ -47,12 +47,13 @@ const SCRIPT = {
 };
 
 const SUGGESTIONS = [
-  { tag: "Obiezione prezzo", text: "Evidenzia ROI a 6 mesi + case study simile", color: "from-rose-400 to-rose-600" },
-  { tag: "Obiezione consulente", text: "Chiedi risultati concreti ottenuti finora", color: "from-violet-400 to-violet-600" },
-  { tag: "Discovery", text: "Chiedi priorità e KPI di successo", color: "from-emerald-400 to-emerald-600" },
-  { tag: "Chiusura", text: "Concorda demo + referenze come prossimo step", color: "from-amber-300 to-amber-500" },
+  { tag: "Obiezione prezzo",    text: "Evidenzia ROI a 6 mesi + case study simile",   color: "from-rose-400 to-rose-600" },
+  { tag: "Obiezione consulente",text: "Chiedi risultati concreti ottenuti finora",    color: "from-violet-400 to-violet-600" },
+  { tag: "Discovery",           text: "Chiedi priorità e KPI di successo",            color: "from-emerald-400 to-emerald-600" },
+  { tag: "Chiusura",            text: "Concorda demo + referenze come prossimo step", color: "from-amber-300 to-amber-500" },
 ];
 
+/* ====== PICCOLO CONTATORE ANIMATO KPI ====== */
 const useCounter = (target, duration = 1200) => {
   const [val, setVal] = useState(0);
   useEffect(() => {
@@ -67,7 +68,6 @@ const useCounter = (target, duration = 1200) => {
   }, [target, duration]);
   return val;
 };
-
 const Kpi = ({ title, value, suffix, accent }) => {
   const v = useCounter(value);
   return (
@@ -78,79 +78,127 @@ const Kpi = ({ title, value, suffix, accent }) => {
   );
 };
 
+/* ====== COMPONENTE PRINCIPALE ====== */
 export default function JarvisDemo() {
+  /* UI base */
   const [activeStep, setActiveStep] = useState(0);
-  const [running, setRunning] = useState(false);
+  const [running, setRunning]   = useState(false);
   const [suggQueue, setSuggQueue] = useState([]);
+
+  /* Transcript */
   const [transcript, setTranscript] = useState([]);
 
-  const [apiKey, setApiKey] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem("OPENAI_API_KEY") || "" : ""));
+  /* Audio & STT */
+  const [apiKey, setApiKey] = useState(() =>
+    (typeof window !== "undefined" ? localStorage.getItem("OPENAI_API_KEY") : "") || ""
+  );
   const [recording, setRecording] = useState(false);
-  const [audioUrl, setAudioUrl] = useState(null);
+  const [audioUrl,  setAudioUrl]  = useState(null);
   const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
+  const audioChunksRef    = useRef([]);
 
+  /* STT live – stato extra */
+  const [sttBusy, setSttBusy] = useState(false); // lock anti overlap
+  const [sttErr,  setSttErr]  = useState("");   // messaggi debug
+
+  /* Demo (timeline + suggerimenti) opzionale */
   useEffect(() => {
     if (!running) return;
     const stepInt = setInterval(() => setActiveStep(p => Math.min(p + 1, STEPS.length - 1)), 5000);
-    const suggInt = setInterval(() => setSuggQueue(prev => [SUGGESTIONS[Math.floor(Math.random()*SUGGESTIONS.length)], ...prev].slice(0, 4)), 2800);
+    const suggInt = setInterval(() =>
+      setSuggQueue(prev => [SUGGESTIONS[Math.floor(Math.random()*SUGGESTIONS.length)], ...prev].slice(0, 4)),
+    2800);
     return () => { clearInterval(stepInt); clearInterval(suggInt); };
   }, [running]);
 
+  /* Scorciatoie tastiera */
   useEffect(() => {
     const h = (e) => {
-      if (e.key === 'ArrowRight') setActiveStep(p => Math.min(p + 1, STEPS.length - 1));
-      if (e.key === 'ArrowLeft') setActiveStep(p => Math.max(p - 1, 0));
+      if (e.key === "ArrowRight") setActiveStep(p => Math.min(p + 1, STEPS.length - 1));
+      if (e.key === "ArrowLeft")  setActiveStep(p => Math.max(p - 1, 0));
     };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
   }, []);
 
-  const currentKey = STEPS[activeStep].key;
+  /* Dati step correnti */
+  const currentKey    = STEPS[activeStep].key;
   const currentScript = SCRIPT[currentKey] || [];
-  const progress = Math.round(((activeStep + 1) / STEPS.length) * 100);
+  const progress      = Math.round(((activeStep + 1) / STEPS.length) * 100);
 
   const handleApiKey = (v) => {
     setApiKey(v);
-    if (typeof window !== 'undefined') localStorage.setItem("OPENAI_API_KEY", v);
+    if (typeof window !== "undefined") localStorage.setItem("OPENAI_API_KEY", v);
   };
 
+  /* ====== STT: invio chunk a OpenAI ====== */
   const sendChunkToWhisper = async (blob) => {
-    if (!apiKey) return;
-    const form = new FormData();
-    form.append("file", blob, "chunk.webm");
-    form.append("model", "whisper-1");
-    form.append("language", "it");
+    if (!apiKey) { setSttErr("API Key mancante."); return; }
+    if (sttBusy) return; // evita richieste sovrapposte
+    setSttBusy(true);
+    setSttErr("");
+
     try {
+      const form = new FormData();
+      form.append("file", blob, "chunk.webm"); // MediaRecorder → webm/opus
+      form.append("model", "whisper-1");
+      form.append("language", "it");
+
       const resp = await fetch("https://api.openai.com/v1/audio/transcriptions", {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}` },
         body: form,
       });
+
+      if (!resp.ok) {
+        const txt = await resp.text();
+        setSttErr(`HTTP ${resp.status}: ${txt.slice(0,200)}`);
+        setSttBusy(false);
+        return;
+      }
+
       const data = await resp.json();
-      if (data?.text) setTranscript(prev => [...prev, { speaker: "cliente", text: data.text }]);
-    } catch (e) { console.error("STT error", e); }
+      if (data?.text && data.text.trim()) {
+        setTranscript(prev => [...prev, { speaker: "cliente", text: data.text.trim() }]);
+      } else {
+        setSttErr("Nessun testo nel chunk (parla più vicino al microfono).");
+      }
+    } catch (e) {
+      setSttErr(`Errore rete: ${String(e).slice(0,200)}`);
+    } finally {
+      setSttBusy(false);
+    }
   };
 
+  /* ====== Registrazione: start/stop con chunk ====== */
   const startRec = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
+      const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
       mediaRecorderRef.current = mr;
       audioChunksRef.current = [];
+      setTranscript([]);   // reset sessione
+      setSttErr("");
+
       mr.ondataavailable = async (e) => {
-        if (e.data?.size > 0) {
-          audioChunksRef.current.push(e.data);
-          if (apiKey) await sendChunkToWhisper(e.data);
+        if (e.data && e.data.size > 0) {
+          audioChunksRef.current.push(e.data);   // conserva per download finale
+          await sendChunkToWhisper(e.data);      // trascrizione live
         }
       };
+
       mr.onstop = () => {
         const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
         setAudioUrl(URL.createObjectURL(blob));
       };
+
+      // ogni 3.5s scatta dataavailable
       mr.start(3500);
       setRecording(true);
-    } catch (err) { console.error("Errore microfono", err); }
+    } catch (err) {
+      setSttErr("Permesso microfono negato o non disponibile.");
+      console.error("Errore microfono", err);
+    }
   };
 
   const stopRec = () => {
@@ -158,14 +206,18 @@ export default function JarvisDemo() {
     setRecording(false);
   };
 
+  /* ====== RENDER ====== */
   return (
     <div className="min-h-screen bg-[#0d1117] text-white font-sans">
+      {/* Header */}
       <header className="sticky top-0 z-10 border-b border-slate-800 bg-[#0d1117]/80 backdrop-blur">
         <div className="mx-auto max-w-7xl px-6 py-3 flex items-center gap-3">
           <div className="h-9 w-9 rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 grid place-items-center shadow-lg shadow-sky-500/30">
             <Sparkles className="h-5 w-5" />
           </div>
           <h1 className="text-lg font-semibold tracking-wide">Jarvis – Assistente Vendite</h1>
+
+          {/* API Key + stato */}
           <div className="ml-auto flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-sky-400" />
             <input
@@ -175,6 +227,7 @@ export default function JarvisDemo() {
               placeholder="Incolla la tua OpenAI API Key"
               className="w-[320px] rounded-lg px-3 py-1.5 bg-slate-900 border border-slate-700 text-xs outline-none focus:border-sky-500"
             />
+            {sttBusy && <span className="ml-2 text-xs text-sky-300">Trascrivo…</span>}
             <div className="flex items-center gap-2 text-sm text-emerald-400 ml-3">
               <Mic className="h-4 w-4" /> <span>In ascolto</span>
               {recording && <span className="flex items-center text-rose-500 text-sm ml-2"><Circle className="h-3 w-3 mr-1 fill-rose-500" /> REC</span>}
@@ -183,6 +236,7 @@ export default function JarvisDemo() {
         </div>
       </header>
 
+      {/* Timeline */}
       <section className="mx-auto max-w-7xl px-6 py-5">
         <div className="flex items-center justify-between">
           {STEPS.map((s, idx) => (
@@ -209,7 +263,9 @@ export default function JarvisDemo() {
         </div>
       </section>
 
+      {/* Main */}
       <main className="mx-auto max-w-7xl px-6 grid grid-cols-12 gap-4 pb-6">
+        {/* Teleprompter */}
         <section className="col-span-6 rounded-2xl border border-slate-800 bg-[#161b22] p-4 flex flex-col">
           <div className="flex items-center gap-2 mb-3 text-slate-300">
             <BookOpen className="h-4 w-4" /> <span className="text-sm font-semibold">Copione</span>
@@ -217,20 +273,33 @@ export default function JarvisDemo() {
           </div>
           <div className="space-y-3 flex-1">
             {currentScript.map((line, i) => (
-              <motion.div key={i} initial={{ opacity: 0, x: -18 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.07 }}
+              <motion.div
+                key={i}
+                initial={{ opacity: 0, x: -18 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: i * 0.07 }}
                 className={`rounded-lg px-3 py-2 text-sm ${i===0 ? "bg-sky-500/20 border border-sky-500/30" : "bg-slate-800/40"}`}>
                 {line}
               </motion.div>
             ))}
           </div>
           <div className="flex gap-2 mt-4">
-            <button onClick={() => setActiveStep(p => Math.max(p - 1, 0))} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-700/30 px-3 py-1 text-slate-300 hover:bg-slate-600/40"><ArrowLeft className="h-4 w-4" /> Precedente</button>
-            <button onClick={() => setActiveStep(p => Math.min(p + 1, STEPS.length - 1))} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-700/30 px-3 py-1 text-slate-300 hover:bg-slate-600/40">Successivo <ArrowRight className="h-4 w-4" /></button>
+            <button onClick={() => setActiveStep(p => Math.max(p - 1, 0))}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-700/30 px-3 py-1 text-slate-300 hover:bg-slate-600/40">
+              <ArrowLeft className="h-4 w-4" /> Precedente
+            </button>
+            <button onClick={() => setActiveStep(p => Math.min(p + 1, STEPS.length - 1))}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-700/30 px-3 py-1 text-slate-300 hover:bg-slate-600/40">
+              Successivo <ArrowRight className="h-4 w-4" />
+            </button>
           </div>
         </section>
 
+        {/* Trascrizione */}
         <section className="col-span-3 rounded-2xl border border-slate-800 bg-[#161b22] p-4">
-          <div className="flex items-center gap-2 mb-3 text-slate-300"><Zap className="h-4 w-4" /> <span className="text-sm font-semibold">Trascrizione</span></div>
+          <div className="flex items-center gap-2 mb-3 text-slate-300">
+            <Zap className="h-4 w-4" /> <span className="text-sm font-semibold">Trascrizione</span>
+          </div>
           <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-2">
             {transcript.map((t, i) => (
               <div key={i} className={`rounded-md px-2 py-1 text-sm ${t.speaker === 'cliente' ? 'bg-sky-500/20' : 'bg-emerald-500/20'}`}>
@@ -238,14 +307,26 @@ export default function JarvisDemo() {
               </div>
             ))}
           </div>
+          {sttErr && (
+            <div className="mt-2 rounded-md border border-rose-700 bg-rose-600/10 p-2 text-xs text-rose-300">
+              {sttErr}
+            </div>
+          )}
         </section>
 
+        {/* Suggerimenti */}
         <aside className="col-span-3 rounded-2xl border border-slate-800 bg-[#161b22] p-4">
           <div className="mb-3 text-slate-300 text-sm font-semibold">Suggerimenti</div>
           <div className="space-y-3">
             <AnimatePresence initial={false}>
               {suggQueue.map((s, i) => (
-                <motion.div key={`${s.tag}-${i}`} initial={{ opacity: 0, y: 12, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -12, scale: 0.96 }} transition={{ type: "spring", stiffness: 240, damping: 18 }} className={`rounded-xl p-3 text-slate-900 bg-gradient-to-br ${s.color}`}>
+                <motion.div
+                  key={`${s.tag}-${i}`}
+                  initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -12, scale: 0.96 }}
+                  transition={{ type: "spring", stiffness: 240, damping: 18 }}
+                  className={`rounded-xl p-3 text-slate-900 bg-gradient-to-br ${s.color}`}>
                   <div className="text-[12px] font-bold uppercase">{s.tag}</div>
                   <div className="text-sm">{s.text}</div>
                 </motion.div>
@@ -255,6 +336,7 @@ export default function JarvisDemo() {
         </aside>
       </main>
 
+      {/* Footer: KPI + controlli */}
       <footer className="mx-auto max-w-7xl px-6 pb-8">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
           <Kpi title="⏱ Tempo (demo)" value={running ? 12 : 0} suffix=" min" accent="text-sky-400" />
@@ -262,17 +344,39 @@ export default function JarvisDemo() {
           <Kpi title="🎯 Suggerimenti attivi" value={suggQueue.length} suffix="" accent="text-amber-300" />
           <Kpi title="📈 Score (demo)" value={running ? 72 : 0} suffix="%" accent="text-violet-400" />
         </div>
+
         <div className="flex items-center gap-3">
-          <button onClick={() => setRunning(true)} className="inline-flex items-center gap-2 rounded-xl border border-sky-700 bg-sky-600/20 px-4 py-2 text-sky-300 hover:bg-sky-600/30"><Play className="h-4 w-4" /> Avvia demo</button>
-          <button onClick={() => setRunning(false)} className="inline-flex items-center gap-2 rounded-xl border border-rose-700 bg-rose-600/20 px-4 py-2 text-rose-300 hover:bg-rose-600/30"><Square className="h-4 w-4" /> Stop</button>
-          <button onClick={() => { setRunning(false); setActiveStep(0); setSuggQueue([]); setTranscript([]); setAudioUrl(null); }} className="ml-auto inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-700/30 px-4 py-2 text-slate-300 hover:bg-slate-600/40"><CheckCircle2 className="h-4 w-4" /> Reset</button>
+          {/* Puoi rimuovere i pulsanti demo se vuoi */}
+          <button onClick={() => setRunning(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-sky-700 bg-sky-600/20 px-4 py-2 text-sky-300 hover:bg-sky-600/30">
+            <Play className="h-4 w-4" /> Avvia demo
+          </button>
+          <button onClick={() => setRunning(false)}
+            className="inline-flex items-center gap-2 rounded-xl border border-rose-700 bg-rose-600/20 px-4 py-2 text-rose-300 hover:bg-rose-600/30">
+            <Square className="h-4 w-4" /> Stop
+          </button>
+
+          <button onClick={() => { setRunning(false); setActiveStep(0); setSuggQueue([]); setTranscript([]); setAudioUrl(null); setSttErr(""); }}
+            className="ml-auto inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-700/30 px-4 py-2 text-slate-300 hover:bg-slate-600/40">
+            <CheckCircle2 className="h-4 w-4" /> Reset
+          </button>
+
           {!recording ? (
-            <button onClick={startRec} className="inline-flex items-center gap-2 rounded-xl border border-emerald-700 bg-emerald-600/20 px-4 py-2 text-emerald-300 hover:bg-emerald-600/30">Inizia REC</button>
+            <button onClick={startRec}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-700 bg-emerald-600/20 px-4 py-2 text-emerald-300 hover:bg-emerald-600/30">
+              Inizia REC
+            </button>
           ) : (
-            <button onClick={stopRec} className="inline-flex items-center gap-2 rounded-xl border border-rose-700 bg-rose-600/30 px-4 py-2 text-rose-300 hover:bg-rose-600/40">Ferma REC</button>
+            <button onClick={stopRec}
+              className="inline-flex items-center gap-2 rounded-xl border border-rose-700 bg-rose-600/30 px-4 py-2 text-rose-300 hover:bg-rose-600/40">
+              Ferma REC
+            </button>
           )}
           {audioUrl && (
-            <a href={audioUrl} download="jarvis_call.webm" className="inline-flex items-center gap-2 rounded-xl border border-indigo-700 bg-indigo-600/20 px-4 py-2 text-indigo-300 hover:bg-indigo-600/30">Scarica Audio</a>
+            <a href={audioUrl} download="jarvis_call.webm"
+              className="inline-flex items-center gap-2 rounded-xl border border-indigo-700 bg-indigo-600/20 px-4 py-2 text-indigo-300 hover:bg-indigo-600/30">
+              Scarica Audio
+            </a>
           )}
         </div>
       </footer>
